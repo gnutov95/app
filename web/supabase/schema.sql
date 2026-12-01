@@ -55,7 +55,11 @@ create policy own_profile on public.profiles for select to authenticated using (
 create policy chat_members on public.chats for select to authenticated
   using ((select auth.uid()) in (first_user, second_user));
 create policy read_messages on public.messages for select to authenticated
-  using (exists (select 1 from public.chats c where c.id = chat_id));
+  using (exists (
+    select 1 from public.chats c
+    where c.id = messages.chat_id
+      and (select auth.uid()) in (c.first_user, c.second_user)
+  ));
 create function public.own_uploaded_photo(path text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select split_part(path, '/', 1) = auth.uid()::text and exists (
@@ -67,7 +71,11 @@ grant execute on function public.own_uploaded_photo(text) to authenticated;
 create policy send_messages on public.messages for insert to authenticated
   with check (
     sender = (select auth.uid())
-    and exists (select 1 from public.chats c where c.id = chat_id)
+    and exists (
+    select 1 from public.chats c
+    where c.id = messages.chat_id
+      and (select auth.uid()) in (c.first_user, c.second_user)
+  )
     and (photo_path is null or public.own_uploaded_photo(photo_path))
   );
 create policy read_devices on public.push_devices for select to authenticated using (user_id = (select auth.uid()));
@@ -137,12 +145,20 @@ create policy upload_chat_photo on storage.objects for insert to authenticated
   with check (bucket_id = 'messenger-photos'
     and (storage.foldername(name))[1] = (select auth.uid())::text
     and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}\.jpg$'
-    and exists (select 1 from public.chats c where c.id::text = (storage.foldername(name))[2]));
+    and exists (
+      select 1 from public.chats c
+      where c.id::text = (storage.foldername(objects.name))[2]
+        and (select auth.uid()) in (c.first_user, c.second_user)
+    ));
 create policy download_chat_photo on storage.objects for select to authenticated
   using (bucket_id = 'messenger-photos'
-    and exists (select 1 from public.chats c where c.id::text = (storage.foldername(name))[2])
+    and exists (
+      select 1 from public.chats c
+      where c.id::text = (storage.foldername(objects.name))[2]
+        and (select auth.uid()) in (c.first_user, c.second_user)
+    )
     and ((storage.foldername(name))[1] = (select auth.uid())::text
-      or exists (select 1 from public.messages m where m.photo_path = name)));
+      or exists (select 1 from public.messages m where m.photo_path = objects.name)));
 
 alter publication supabase_realtime add table public.chats, public.messages;
 commit;

@@ -30,8 +30,8 @@ jobs:
       - name: Build
         working-directory: web
         env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://okbpndgmvlwbbqnoihiy.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_FHfkpPiFqxjTNXjYEN-CcQ_B2E8t3yi' }}
           VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY }}
           VITE_GITHUB_LOGIN: ${{ vars.VITE_GITHUB_LOGIN }}
         run: |
