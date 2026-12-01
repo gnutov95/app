@@ -3,35 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#141b2e">
+  <meta name="theme-color" content="#11131b">
+  <meta name="color-scheme" content="dark light">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <title>Мессенджер</title>
 </head>
 <body>
-  <header class="top"><strong>Мессенджер</strong><button id="signout" type="button" hidden>Выйти</button></header>
+  <header class="top">
+    <strong class="brand"><span class="brand-mark" aria-hidden="true"></span>Мессенджер</strong>
+    <div class="top-actions">
+      <button id="theme" class="quiet" type="button" aria-label="Переключить тему">Тема</button>
+      <button id="install" class="quiet" type="button">Установить</button>
+      <button id="signout" class="quiet" type="button" hidden>Выйти</button>
+    </div>
+  </header>
   <p id="status" role="status" class="status" hidden></p>
   <main>
-    <section id="auth" class="card" hidden>
-      <h1>Вход</h1>
-      <button id="github-login" type="button" class="github-login" hidden>Войти через GitHub</button>
-      <form id="auth-form">
-        <label>Электронная почта<input id="email" type="email" autocomplete="email" required></label>
-        <label>Пароль<input id="password" type="password" autocomplete="current-password"></label>
-        <button id="signin" class="primary" type="submit">Войти</button>
-        <button id="signup" type="submit">Создать аккаунт</button>
-        <button id="reset" type="submit">Восстановить пароль</button>
-      </form>
+    <section id="auth" class="welcome" hidden>
+      <div class="welcome-visual" aria-hidden="true">
+        <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+        <div class="graphic-bubble graphic-primary"><i></i><i></i><i></i></div>
+        <div class="graphic-bubble graphic-secondary"><i></i><i></i></div>
+      </div>
+      <div class="card auth-card">
+        <h1>Вход в мессенджер</h1>
+        <p class="muted">Общайся с близкими с телефона или компьютера.</p>
+        <button id="github-login" type="button" class="github-login" hidden>Войти через GitHub</button>
+        <form id="auth-form">
+          <label>Электронная почта<input id="email" type="email" autocomplete="email" placeholder="name@example.com" required></label>
+          <label>Пароль<input id="password" type="password" autocomplete="current-password"></label>
+          <button id="signin" class="primary" type="submit">Войти</button>
+          <div class="auth-actions">
+            <button id="signup" class="quiet" type="submit">Создать аккаунт</button>
+            <button id="reset" class="quiet" type="submit">Забыли пароль?</button>
+          </div>
+        </form>
+      </div>
     </section>
-    <section id="recovery" class="card" hidden>
+    <section id="recovery" class="card standalone" hidden>
       <h1>Новый пароль</h1>
       <form id="recovery-form">
         <label>Пароль<input id="new-password" type="password" autocomplete="new-password" minlength="12" required></label>
         <button class="primary">Сохранить</button>
       </form>
     </section>
-    <section id="profile" class="card" hidden>
+    <section id="profile" class="card standalone" hidden>
       <h1>Выбери имя</h1>
       <form id="profile-form">
         <label>Имя пользователя<input id="username" pattern="[a-z0-9_]{3,24}" maxlength="24" autocapitalize="none" required></label>
@@ -41,28 +59,68 @@
     </section>
     <div id="workspace" class="workspace" hidden>
       <aside class="sidebar">
-        <div class="section-title"><h1>Чаты</h1><span id="my-name"></span></div>
-        <form id="find-form" class="row">
-          <input id="peer" placeholder="Имя собеседника" aria-label="Имя собеседника" maxlength="24" autocapitalize="none" required>
-          <button type="submit">Найти</button>
-        </form>
+        <div class="section-title"><h1>Чаты</h1><button id="new-chat" class="primary compact" type="button">+ Чат</button></div>
+        <label class="search"><span aria-hidden="true"></span><input id="chat-search" type="search" placeholder="Поиск чатов" aria-label="Поиск чатов" autocomplete="off"></label>
         <ul id="chat-list" aria-label="Личные чаты"></ul>
-        <button id="push" type="button">Включить уведомления</button>
+        <footer class="sidebar-footer">
+          <span id="my-name"></span>
+          <button id="push" class="quiet" type="button">Уведомления</button>
+        </footer>
       </aside>
+      <section id="welcome-chat" class="chat-empty">
+        <span class="brand-mark empty-mark" aria-hidden="true"></span>
+        <h2>Открой чат</h2>
+        <p class="muted">Выбери переписку слева или найди собеседника по имени.</p>
+      </section>
       <section id="chat" class="chat" hidden>
-        <header class="chat-header"><button id="back" type="button">Чаты</button><h2 id="peer-name"></h2></header>
+        <header class="chat-header">
+          <button id="back" class="quiet" type="button">Чаты</button>
+          <span class="avatar" id="peer-avatar" aria-hidden="true"></span>
+          <h2 id="peer-name"></h2>
+          <button id="find-message" class="quiet search-toggle" type="button" aria-expanded="false">Найти</button>
+        </header>
+        <div id="message-search-panel" class="message-search" hidden>
+          <label class="search"><span aria-hidden="true"></span><input id="message-search" type="search" placeholder="Поиск в переписке" aria-label="Поиск в переписке" autocomplete="off"></label>
+          <small id="search-summary" aria-live="polite"></small>
+        </div>
         <div class="history" id="history">
-          <button id="older" type="button" hidden>Предыдущие сообщения</button>
+          <button id="older" class="quiet" type="button" hidden>Предыдущие сообщения</button>
+          <p id="empty-history" class="muted history-empty" hidden></p>
           <ol id="messages" aria-label="Сообщения"></ol>
         </div>
-        <form id="compose" class="compose">
-          <label class="photo-button">Фото<input id="photo" type="file" accept="image/*"></label>
-          <textarea id="message" rows="1" maxlength="4000" placeholder="Сообщение" aria-label="Сообщение"></textarea>
-          <button class="primary" type="submit">Отправить</button>
-        </form>
+        <div class="compose-area">
+          <button id="jump-latest" class="quiet jump" type="button" hidden>К новым сообщениям</button>
+          <div id="emoji-menu" class="emoji-menu" hidden aria-label="Эмодзи"></div>
+          <form id="compose" class="compose">
+            <label class="photo-button"><span class="clip-icon" aria-hidden="true"></span><input id="photo" type="file" accept="image/*" aria-label="Прикрепить фото"></label>
+            <button id="emoji-toggle" class="quiet emoji-toggle" type="button" aria-label="Добавить эмодзи" aria-expanded="false">☺</button>
+            <textarea id="message" rows="1" maxlength="4000" placeholder="Сообщение" aria-label="Сообщение"></textarea>
+            <button id="send" class="primary" type="submit" disabled>Отправить</button>
+          </form>
+        </div>
       </section>
     </div>
   </main>
+  <dialog id="new-chat-dialog" aria-labelledby="new-chat-title">
+    <form method="dialog" class="dialog-close"><button type="submit" class="quiet" aria-label="Закрыть">×</button></form>
+    <h2 id="new-chat-title">Новый чат</h2>
+    <p class="muted">Введи точное имя собеседника.</p>
+    <form id="find-form" class="stack">
+      <label>Имя собеседника<input id="peer" placeholder="Например, alex_15" maxlength="24" autocapitalize="none" autocomplete="off" required></label>
+      <button class="primary" type="submit">Открыть чат</button>
+      <p id="find-error" class="muted" role="status" hidden></p>
+    </form>
+  </dialog>
+  <dialog id="photo-dialog" class="lightbox" aria-label="Просмотр фото">
+    <form method="dialog" class="dialog-close"><button type="submit" class="quiet" aria-label="Закрыть фото">×</button></form>
+    <img id="photo-large" alt="Фото из переписки">
+  </dialog>
+  <dialog id="install-dialog" aria-labelledby="install-title">
+    <form method="dialog" class="dialog-close"><button type="submit" class="quiet" aria-label="Закрыть">×</button></form>
+    <h2 id="install-title">Установить мессенджер</h2>
+    <p class="muted">На iPhone открой сайт в Safari, нажми «Поделиться» и выбери «На экран “Домой”».</p>
+    <p class="muted">На компьютере открой меню браузера и выбери установку приложения, если она доступна.</p>
+  </dialog>
   <script type="module" src="/src.js"></script>
 </body>
 </html>

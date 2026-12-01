@@ -10,6 +10,8 @@ const status = (message = '') => {
 const env = import.meta.env;
 const redirect = new URL('./', location.href).href;
 const pageSize = 50;
+const dayFormat = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', year: 'numeric' });
+const clockFormat = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' });
 let client;
 let user;
 let profile;
@@ -20,6 +22,13 @@ let chatChannel;
 let recovery = false;
 let sessionVersion = 0;
 let registration;
+let searchTimer;
+let searchEpoch = 0;
+let searchRows = null;
+let initialHistory = false;
+let installPrompt;
+let lastSeen = {};
+const drafts = new Map();
 const loaded = new Map();
 const objects = new Map();
 const bucket = () => client.storage.from('messenger-photos');
@@ -40,12 +49,14 @@ function action(element, event, callback) {
     element.dataset.busy = 'true';
     status();
     const buttons = element.matches('button') ? [element] : [...element.querySelectorAll('button')];
+    const previous = buttons.map(button => button.disabled);
     buttons.forEach(button => { button.disabled = true; });
     try { await callback(e); }
     catch (error) { report(error); }
     finally {
-      buttons.forEach(button => { button.disabled = false; });
+      buttons.forEach((button, index) => { button.disabled = previous[index]; });
       delete element.dataset.busy;
+      if (element.id === 'compose') updateComposer();
     }
   });
 }
@@ -59,23 +70,79 @@ function peerName(chat) {
   return chat.first_user === user.id ? chat.second_name : chat.first_name;
 }
 
+function paintAvatar(element, name) {
+  const hue = [...name].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 0);
+  element.className = 'avatar';
+  element.setAttribute('aria-hidden', 'true');
+  element.style.setProperty('--avatar-hue', hue);
+  element.textContent = name.slice(0, 2).toUpperCase();
+}
+
+function readStore(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+  catch { return fallback; }
+}
+
+function writeStore(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+
+function displayDate(value) {
+  const date = new Date(value);
+  return date.toDateString() === new Date().toDateString()
+    ? 'Сегодня'
+    : dayFormat.format(date);
+}
+
+function markSeen(chatId, timestamp) {
+  if (!user || !chatId || !timestamp || timestamp <= (lastSeen[chatId] ?? '')) return;
+  lastSeen[chatId] = timestamp;
+  writeStore('messenger:seen:' + user.id, lastSeen);
+  renderChats();
+}
+
 function renderChats() {
-  $('chat-list').replaceChildren();
-  if (!chats.length) {
-    const item = document.createElement('li');
-    item.textContent = 'Чатов пока нет';
-    $('chat-list').append(item);
-  }
-  for (const chat of chats) {
+  const list = $('chat-list');
+  const focused = document.activeElement?.dataset.chatId;
+  const term = $('chat-search').value.trim().toLowerCase().replace(/^@/, '');
+  const matching = chats.filter(chat => peerName(chat).includes(term));
+  const items = matching.map(chat => {
     const item = document.createElement('li');
     const button = document.createElement('button');
+    const avatar = document.createElement('span');
+    const content = document.createElement('span');
+    const heading = document.createElement('strong');
+    const subtitle = document.createElement('small');
+    const name = peerName(chat);
+    paintAvatar(avatar, name);
     button.type = 'button';
-    button.textContent = peerName(chat);
+    button.className = 'chat-entry';
+    button.dataset.chatId = chat.id;
     button.setAttribute('aria-pressed', String(chat.id === active));
+    heading.textContent = name;
+    content.className = 'entry-text';
+    subtitle.textContent = drafts.get(chat.id)?.trim() ? 'Черновик' : displayDate(chat.updated_at);
+    content.append(heading, subtitle);
+    button.append(avatar, content);
+    if (chat.id !== active && chat.updated_at > (lastSeen[chat.id] ?? '')) {
+      const dot = document.createElement('span');
+      dot.className = 'activity-dot';
+      dot.setAttribute('role', 'img');
+      dot.setAttribute('aria-label', 'Новая активность');
+      button.append(dot);
+    }
     button.onclick = () => openChat(chat).catch(report);
     item.append(button);
-    $('chat-list').append(item);
+    return item;
+  });
+  if (!matching.length) {
+    const item = document.createElement('li');
+    item.className = 'muted';
+    item.textContent = term ? 'Чаты не найдены' : 'Здесь появятся твои чаты';
+    items.push(item);
   }
+  list.replaceChildren(...items);
+  if (focused) [...list.querySelectorAll('button')].find(button => button.dataset.chatId === focused)?.focus();
 }
 
 async function refreshChats() {
@@ -90,6 +157,9 @@ async function activate(session) {
   const incoming = session?.user ?? null;
   if (user?.id !== incoming?.id || !incoming || recovery) {
     closeChat();
+    drafts.clear();
+    lastSeen = incoming ? readStore('messenger:seen:' + incoming.id, {}) : {};
+    $('chat-search').value = '';
     if (channel) {
       void client.removeChannel(channel);
       channel = null;
@@ -130,6 +200,11 @@ function clearPhotos() {
 
 function closeChat() {
   active = undefined;
+  toggleSearch(false);
+  toggleEmoji(false);
+  if ($('photo-dialog').open) $('photo-dialog').close();
+  $('photo-large').removeAttribute('src');
+  initialHistory = false;
   if (chatChannel) {
     void client.removeChannel(chatChannel);
     chatChannel = null;
@@ -137,20 +212,30 @@ function closeChat() {
   loaded.clear();
   clearPhotos();
   $('message').value = '';
+  updateComposer();
   $('photo').value = '';
   $('messages').replaceChildren();
   $('workspace').classList.remove('active');
   show('chat', false);
+  show('welcome-chat', true);
   show('older', false);
+  show('empty-history', false);
+  show('jump-latest', false);
 }
 
 async function openChat(chat) {
   closeChat();
   const id = chat.id;
   active = id;
-  $('peer-name').textContent = peerName(chat);
+  const name = peerName(chat);
+  $('peer-name').textContent = name;
+  paintAvatar($('peer-avatar'), name);
+  $('message').value = drafts.get(chat.id) ?? '';
+  updateComposer();
   $('workspace').classList.add('active');
+  show('welcome-chat', false);
   show('chat', true);
+  markSeen(chat.id, chat.updated_at);
   renderChats();
   chatChannel = client.channel('chat-' + id + '-' + crypto.randomUUID()).on('postgres_changes', {
     event: 'INSERT', schema: 'public', table: 'messages', filter: 'chat_id=eq.' + id,
@@ -163,9 +248,26 @@ async function openChat(chat) {
   await loadMessages();
 }
 
+function nearBottom() {
+  const history = $('history');
+  return history.scrollHeight - history.scrollTop - history.clientHeight < 120;
+}
+
+function scrollLatest() {
+  $('history').scrollTop = $('history').scrollHeight;
+  show('jump-latest', false);
+}
+
 function remember(row) {
+  const follow = nearBottom() || row.sender === user?.id;
   loaded.set(row.id, row);
-  renderMessages(true);
+  if (document.visibilityState === 'visible' || row.sender === user?.id) markSeen(row.chat_id, row.created_at);
+  if (searchRows !== null) {
+    scheduleSearch();
+    return;
+  }
+  renderMessages(follow);
+  if (!follow) show('jump-latest', true);
 }
 
 const chronological = (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
@@ -185,47 +287,143 @@ async function loadMessages(older = false) {
   if (active !== id) return;
   const history = $('history');
   const previous = history.scrollHeight;
-  const atBottom = previous - history.scrollTop - history.clientHeight < 120;
-  const hadPrevious = loaded.size > 0;
+  const follow = !initialHistory || nearBottom();
   for (const row of list) loaded.set(row.id, row);
-  if (older || !hadPrevious) show('older', list.length === pageSize);
-  renderMessages(!older && (!hadPrevious || atBottom));
+  if (older || !initialHistory) show('older', list.length === pageSize);
+  initialHistory = true;
+  if (list.length && document.visibilityState === 'visible') markSeen(id, list[0].created_at);
+  if (searchRows !== null) return;
+  renderMessages(!older && follow);
   if (older) history.scrollTop += history.scrollHeight - previous;
 }
 
+function toggleSearch(enabled) {
+  show('message-search-panel', enabled);
+  $('find-message').setAttribute('aria-expanded', String(enabled));
+  if (enabled) {
+    $('message-search').focus();
+    return;
+  }
+  clearTimeout(searchTimer);
+  searchEpoch++;
+  const wasSearching = searchRows !== null;
+  searchRows = null;
+  $('message-search').value = '';
+  $('search-summary').textContent = '';
+  if (active && wasSearching) renderMessages(true);
+}
+
+function scheduleSearch() {
+  clearTimeout(searchTimer);
+  const version = ++searchEpoch;
+  const term = $('message-search').value.trim();
+  const id = active;
+  if (!term || !id) {
+    searchRows = null;
+    $('search-summary').textContent = '';
+    if (id) renderMessages(true);
+    return;
+  }
+  $('search-summary').textContent = 'Поиск…';
+  show('jump-latest', false);
+  searchTimer = setTimeout(async () => {
+    try {
+      const pattern = '%' + term.replace(/[\\%_*]/g, character => '\\' + character) + '%';
+      const rows = check(await client.from('messages').select('*').eq('chat_id', id)
+        .ilike('body', pattern).order('created_at', { ascending: false }).limit(pageSize + 1));
+      if (version !== searchEpoch || active !== id) return;
+      searchRows = rows.slice(0, pageSize);
+      $('search-summary').textContent = rows.length > pageSize ? 'Первые 50 совпадений' : 'Найдено: ' + rows.length;
+      renderMessages(false);
+      $('history').scrollTop = 0;
+    } catch (error) {
+      if (version === searchEpoch && active === id) {
+        $('search-summary').textContent = 'Поиск не удался';
+        report(error);
+      }
+    }
+  }, 250);
+}
+
+function toggleEmoji(enabled) {
+  show('emoji-menu', enabled);
+  $('emoji-toggle').setAttribute('aria-expanded', String(enabled));
+}
+
+function updateComposer() {
+  const field = $('message');
+  $('send').disabled = Boolean($('compose').dataset.busy) || !field.value.trim();
+  field.style.height = '';
+  if (field.clientHeight && field.scrollHeight > field.clientHeight) {
+    field.style.height = Math.min(field.scrollHeight + 2, 112) + 'px';
+  }
+}
+
+function updateDraft() {
+  if (active) {
+    const value = $('message').value;
+    if (value) drafts.set(active, value);
+    else drafts.delete(active);
+  }
+  updateComposer();
+}
+
+function viewPhoto(url) {
+  $('photo-large').src = url;
+  $('photo-dialog').showModal();
+}
+
 function photoElement(path) {
+  const container = document.createElement('div');
+  const button = document.createElement('button');
   const img = document.createElement('img');
   img.alt = 'Фото в сообщении';
-  if (objects.has(path)) {
-    img.src = objects.get(path);
-    return img;
-  }
-  const container = document.createElement('div');
-  const retry = document.createElement('button');
-  retry.type = 'button';
-  retry.textContent = 'Загрузка фото…';
-  container.append(retry);
+  button.type = 'button';
+  button.textContent = 'Загрузка фото…';
+  container.append(button);
   const id = active;
+  const display = url => {
+    img.src = url;
+    button.className = 'open-photo';
+    button.setAttribute('aria-label', 'Открыть фото');
+    button.replaceChildren(img);
+    button.disabled = false;
+    button.onclick = () => viewPhoto(url);
+  };
+  if (objects.has(path)) {
+    display(objects.get(path));
+    return container;
+  }
   const download = async () => {
-    retry.disabled = true;
+    button.disabled = true;
     try {
       const data = check(await bucket().download(path));
       if (active !== id || !container.isConnected) return;
       if (!objects.has(path)) objects.set(path, URL.createObjectURL(data));
-      img.src = objects.get(path);
-      container.replaceChildren(img);
+      display(objects.get(path));
     } catch {
-      retry.textContent = 'Загрузить фото';
-      retry.disabled = false;
+      button.textContent = 'Загрузить фото';
+      button.disabled = false;
     }
   };
-  retry.onclick = download;
+  button.onclick = download;
   queueMicrotask(download);
   return container;
 }
 
 function renderMessages(scroll) {
-  const items = [...loaded.values()].sort(chronological).map(row => {
+  const rows = [...(searchRows ?? loaded.values())].sort(chronological);
+  const items = [];
+  let previousDate = '';
+  for (const row of rows) {
+    const day = displayDate(row.created_at);
+    if (day !== previousDate) {
+      const divider = document.createElement('li');
+      divider.className = 'day-label';
+      divider.textContent = day;
+      items.push(divider);
+      previousDate = day;
+    }
     const item = document.createElement('li');
     item.className = 'bubble' + (row.sender === user.id ? ' mine' : '');
     if (row.photo_path) item.append(photoElement(row.photo_path));
@@ -234,16 +432,33 @@ function renderMessages(scroll) {
       text.textContent = row.body;
       item.append(text);
     }
+    const footer = document.createElement('div');
+    footer.className = 'bubble-footer';
+    if (row.body && navigator.clipboard) {
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'quiet';
+      copy.textContent = 'Копировать';
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(row.body);
+          copy.textContent = 'Скопировано';
+        } catch { status('Не удалось скопировать сообщение.'); }
+      };
+      footer.append(copy);
+    }
     const time = document.createElement('time');
     time.dateTime = row.created_at;
-    time.textContent = new Date(row.created_at).toLocaleString('ru', {
-      day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-    });
-    item.append(time);
-    return item;
-  });
+    time.textContent = clockFormat.format(new Date(row.created_at));
+    footer.append(time);
+    item.append(footer);
+    items.push(item);
+  }
   $('messages').replaceChildren(...items);
-  if (scroll) $('history').scrollTop = $('history').scrollHeight;
+  $('empty-history').textContent = searchRows !== null ? 'По этому запросу ничего не нашлось' : 'Напиши первое сообщение';
+  show('empty-history', !rows.length && initialHistory);
+  $('older').classList.toggle('searching', searchRows !== null);
+  if (scroll) scrollLatest();
 }
 
 async function jpeg(file) {
@@ -279,7 +494,10 @@ async function send(body, file) {
   const row = check(await client.from('messages').insert({
     id, chat_id: chatId, sender, body: body || null, photo_path: photoPath,
   }).select().single());
-  if (active === chatId) remember(row);
+  if (user?.id === sender) {
+    markSeen(chatId, row.created_at);
+    if (active === chatId) remember(row);
+  }
   if (env.VITE_VAPID_PUBLIC_KEY) {
     void client.functions.invoke('notify', { body: { id } }).then(({ error }) => {
       if (error && active === chatId) status('Сообщение отправлено. Push не удалось доставить.');
@@ -320,7 +538,87 @@ async function enablePush() {
   status('Уведомления включены.');
 }
 
+function wireInterface() {
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    const light = theme === 'light';
+    $('theme').setAttribute('aria-label', light ? 'Включить тёмную тему' : 'Включить светлую тему');
+    $('theme').setAttribute('aria-pressed', String(light));
+    document.querySelector('meta[name="theme-color"]').content = light ? '#eeeff7' : '#11131b';
+  }
+
+  applyTheme(readStore('messenger:theme', 'dark'));
+  $('theme').onclick = () => {
+    const theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    applyTheme(theme);
+    writeStore('messenger:theme', theme);
+  };
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    installPrompt = event;
+  });
+  action($('install'), 'click', async () => {
+    if (!installPrompt) {
+      $('install-dialog').showModal();
+      return;
+    }
+    const prompt = installPrompt;
+    installPrompt = undefined;
+    await prompt.prompt();
+  });
+  $('new-chat').onclick = () => {
+    show('find-error', false);
+    $('new-chat-dialog').showModal();
+    $('peer').focus();
+  };
+  $('chat-search').oninput = renderChats;
+  $('find-message').onclick = () => toggleSearch($('message-search-panel').hidden);
+  $('message-search').oninput = scheduleSearch;
+  $('message-search').onkeydown = event => {
+    if (event.key === 'Escape') {
+      toggleSearch(false);
+      $('find-message').focus();
+    }
+  };
+  $('message').oninput = updateDraft;
+  $('message').onkeydown = event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 &&
+        matchMedia('(pointer: fine)').matches) {
+      event.preventDefault();
+      if (!$('send').disabled) $('compose').requestSubmit();
+    }
+  };
+  $('jump-latest').onclick = scrollLatest;
+  $('history').addEventListener('scroll', () => {
+    if (nearBottom()) show('jump-latest', false);
+  }, { passive: true });
+  $('emoji-toggle').onclick = () => toggleEmoji($('emoji-menu').hidden);
+  for (const emoji of ['😀', '🙂', '😂', '😊', '😍', '❤️', '👍', '🙌', '🔥', '🎉', '😮', '🙏']) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'quiet';
+    button.textContent = emoji;
+    button.onclick = () => {
+      const field = $('message');
+      const start = field.selectionStart;
+      const end = field.selectionEnd;
+      if (field.value.length - (end - start) + emoji.length <= field.maxLength) {
+        field.setRangeText(emoji, start, end, 'end');
+        updateDraft();
+      }
+      toggleEmoji(false);
+      field.focus();
+    };
+    $('emoji-menu').append(button);
+  }
+  $('photo-dialog').addEventListener('close', () => $('photo-large').removeAttribute('src'));
+  for (const id of ['new-chat-dialog', 'photo-dialog', 'install-dialog']) {
+    $(id).onclick = event => { if (event.target === $(id)) $(id).close(); };
+  }
+}
+
 async function boot() {
+  wireInterface();
   if (!env.VITE_SUPABASE_URL || !env.VITE_SUPABASE_PUBLISHABLE_KEY) {
     status('Сервер пока не подключён. Добавь данные проекта Supabase и собери сайт заново.');
     return;
@@ -363,22 +661,37 @@ async function boot() {
     await activate(check(await client.auth.getSession()).session);
   });
   action($('find-form'), 'submit', async () => {
-    const name = $('peer').value.trim().toLowerCase();
-    if (!/^[a-z0-9_]{3,24}$/.test(name)) throw Error('Проверь имя собеседника.');
-    const id = check(await client.rpc('open_chat', { chosen: name }));
-    await refreshChats();
-    const chat = chats.find(row => row.id === id);
-    if (chat) {
+    show('find-error', false);
+    try {
+      const name = $('peer').value.trim().toLowerCase().replace(/^@/, '');
+      if (!/^[a-z0-9_]{3,24}$/.test(name)) throw Error('Проверь имя собеседника.');
+      const id = check(await client.rpc('open_chat', { chosen: name }));
+      await refreshChats();
+      const chat = chats.find(row => row.id === id);
+      if (!chat) throw Error('Чат пока недоступен. Попробуй ещё раз.');
       $('peer').value = '';
+      $('new-chat-dialog').close();
       await openChat(chat);
+    } catch (error) {
+      if (!$('new-chat-dialog').open) throw error;
+      $('find-error').textContent = error.message || 'Не удалось открыть чат.';
+      show('find-error', true);
     }
   });
   action($('compose'), 'submit', async () => {
     const field = $('message');
     const original = field.value;
-    if ($('photo').dataset.busy) return;
+    const chatId = active;
+    const sender = user?.id;
+    if ($('photo').dataset.busy || !original.trim()) return;
     await send(original.trim(), null);
-    if (field.value === original) field.value = '';
+    if (user?.id !== sender) return;
+    if (drafts.get(chatId) === original) {
+      drafts.delete(chatId);
+      renderChats();
+    }
+    if (active === chatId && field.value === original) field.value = '';
+    updateComposer();
   });
   action($('photo'), 'change', async () => {
     const file = $('photo').files[0];
@@ -398,7 +711,7 @@ async function boot() {
     recovery = false;
     await activate(null);
   });
-  $('back').onclick = () => { closeChat(); renderChats(); };
+  $('back').onclick = () => { closeChat(); renderChats(); $('chat-search').focus(); };
   client.auth.onAuthStateChange((event, session) => {
     if (event === 'PASSWORD_RECOVERY') recovery = true;
     if (event === 'TOKEN_REFRESHED' && profile && user?.id === session?.user?.id) return;
