@@ -1,0 +1,57 @@
+:root {
+  --motion-ease: cubic-bezier(.2, .75, .25, 1);
+}
+button, .photo-button {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease,
+    box-shadow 180ms ease, scale 180ms var(--motion-ease), opacity 140ms ease;
+}
+button:active:not(:disabled), .photo-button:active { scale: .96; }
+.primary:hover:not(:disabled) { box-shadow: inset 0 1px 0 #ffffff49, 0 7px 22px #7560d05c; }
+input, textarea { transition: border-color 150ms ease, box-shadow 150ms ease; }
+input:focus-visible, textarea:focus-visible { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.welcome:not([hidden]), .standalone:not([hidden]) { animation: enter-up 440ms var(--motion-ease) both; }
+.welcome:not([hidden]) .artwork { animation: reveal-art 1000ms var(--motion-ease) both; }
+.welcome:not([hidden]) .orbit-spark { animation: spark-in 1200ms ease-out both; }
+.welcome:not([hidden]) .spark-two { animation-delay: 120ms; }
+.welcome:not([hidden]) .spark-three { animation-delay: 250ms; }
+dialog[open], .emoji-menu:not([hidden]), .voice-compose:not([hidden]) { animation: enter-up 190ms var(--motion-ease) both; }
+dialog[open]::backdrop { animation: show-backdrop 170ms ease-out both; }
+.bubble-fresh { animation: message-in 230ms var(--motion-ease) both; transform-origin: left bottom; }
+.bubble-fresh.mine { transform-origin: right bottom; }
+.record-dot { animation: record-pulse 1250ms ease-in-out infinite; }
+.voice-wave i { animation: wave 780ms ease-in-out infinite alternate; }
+.voice-wave i:nth-child(2n) { animation-delay: -500ms; }
+.voice-wave i:nth-child(3n) { animation-delay: -260ms; }
+.voice-wave i:nth-child(5n) { animation-delay: -700ms; }
+
+@keyframes enter-up {
+  from { opacity: 0; transform: translateY(9px) scale(.987); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes message-in {
+  from { opacity: 0; transform: translateY(7px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes reveal-art {
+  from { opacity: .15; transform: scale(1.07); }
+  to { opacity: 1; transform: scale(1.01); }
+}
+@keyframes spark-in {
+  from { opacity: 0; transform: translateY(8px) scale(.65); }
+  to { opacity: .7; transform: translateY(0) scale(1); }
+}
+@keyframes show-backdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes record-pulse {
+  50% { box-shadow: 0 0 0 .28rem #ff526d36; }
+}
+@keyframes wave {
+  from { transform: scaleY(.28); }
+  to { transform: scaleY(.93); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  button:active, .photo-button:active { scale: none; }
+}

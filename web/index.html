@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#11131b">
+  <meta name="theme-color" content="#0e1018">
   <meta name="color-scheme" content="dark light">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
@@ -12,20 +12,20 @@
 </head>
 <body>
   <header class="top">
-    <strong class="brand"><span class="brand-mark" aria-hidden="true"></span>Мессенджер</strong>
+    <strong class="brand"><span class="brand-mark" aria-hidden="true"><span class="icon" data-icon="chat-circle-dots" aria-hidden="true"></span></span>Мессенджер</strong>
     <div class="top-actions">
-      <button id="theme" class="quiet" type="button" aria-label="Переключить тему">Тема</button>
-      <button id="install" class="quiet" type="button">Установить</button>
-      <button id="signout" class="quiet" type="button" hidden>Выйти</button>
+      <button id="theme" class="quiet" type="button" aria-label="Переключить тему"><span class="icon" data-icon="sun" aria-hidden="true"></span><span class="button-label">Тема</span></button>
+      <button id="install" class="quiet" type="button" aria-label="Установить"><span class="icon" data-icon="download-simple" aria-hidden="true"></span><span class="button-label">Установить</span></button>
+      <button id="signout" class="quiet" type="button" aria-label="Выйти" hidden><span class="icon" data-icon="sign-out" aria-hidden="true"></span><span class="button-label">Выйти</span></button>
     </div>
   </header>
   <p id="status" role="status" class="status" hidden></p>
   <main>
     <section id="auth" class="welcome" hidden>
       <div class="welcome-visual" aria-hidden="true">
-        <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
-        <div class="graphic-bubble graphic-primary"><i></i><i></i><i></i></div>
-        <div class="graphic-bubble graphic-secondary"><i></i><i></i></div>
+        <div class="artwork"></div>
+        <span class="orbit-spark spark-one"></span><span class="orbit-spark spark-two"></span>
+        <span class="orbit-spark spark-three"></span>
       </div>
       <div class="card auth-card">
         <h1>Вход в мессенджер</h1>
@@ -33,7 +33,11 @@
         <button id="github-login" type="button" class="github-login" hidden>Войти через GitHub</button>
         <form id="auth-form">
           <label>Электронная почта<input id="email" type="email" autocomplete="email" placeholder="name@example.com" required></label>
-          <label>Пароль<input id="password" type="password" autocomplete="current-password"></label>
+          <label for="password">Пароль</label>
+          <div class="password-field">
+            <input id="password" type="password" autocomplete="current-password">
+            <button id="password-visibility" class="quiet icon-button" type="button" aria-label="Показать пароль"><span class="icon" data-icon="eye" aria-hidden="true"></span></button>
+          </div>
           <button id="signin" class="primary" type="submit">Войти</button>
           <div class="auth-actions">
             <button id="signup" class="quiet" type="submit">Создать аккаунт</button>
@@ -59,28 +63,28 @@
     </section>
     <div id="workspace" class="workspace" hidden>
       <aside class="sidebar">
-        <div class="section-title"><h1>Чаты</h1><button id="new-chat" class="primary compact" type="button">+ Чат</button></div>
-        <label class="search"><span aria-hidden="true"></span><input id="chat-search" type="search" placeholder="Поиск чатов" aria-label="Поиск чатов" autocomplete="off"></label>
+        <div class="section-title"><h1>Чаты</h1><button id="new-chat" class="primary compact" type="button"><span class="icon" data-icon="plus" aria-hidden="true"></span><span class="button-label">Чат</span></button></div>
+        <label class="search"><span class="icon" data-icon="magnifying-glass" aria-hidden="true"></span><input id="chat-search" type="search" placeholder="Поиск чатов" aria-label="Поиск чатов" autocomplete="off"></label>
         <ul id="chat-list" aria-label="Личные чаты"></ul>
         <footer class="sidebar-footer">
           <span id="my-name"></span>
-          <button id="push" class="quiet" type="button">Уведомления</button>
+          <button id="push" class="quiet" type="button"><span class="icon" data-icon="bell" aria-hidden="true"></span><span class="button-label">Уведомления</span></button>
         </footer>
       </aside>
       <section id="welcome-chat" class="chat-empty">
-        <span class="brand-mark empty-mark" aria-hidden="true"></span>
+        <span class="brand-mark empty-mark" aria-hidden="true"><span class="icon" data-icon="chats-circle" aria-hidden="true"></span></span>
         <h2>Открой чат</h2>
         <p class="muted">Выбери переписку слева или найди собеседника по имени.</p>
       </section>
       <section id="chat" class="chat" hidden>
         <header class="chat-header">
-          <button id="back" class="quiet" type="button">Чаты</button>
+          <button id="back" class="quiet" type="button"><span class="icon" data-icon="arrow-left" aria-hidden="true"></span><span class="button-label">Чаты</span></button>
           <span class="avatar" id="peer-avatar" aria-hidden="true"></span>
           <h2 id="peer-name"></h2>
-          <button id="find-message" class="quiet search-toggle" type="button" aria-expanded="false">Найти</button>
+          <button id="find-message" class="quiet search-toggle" type="button" aria-label="Найти сообщение" aria-expanded="false"><span class="icon" data-icon="magnifying-glass" aria-hidden="true"></span><span class="button-label">Найти</span></button>
         </header>
         <div id="message-search-panel" class="message-search" hidden>
-          <label class="search"><span aria-hidden="true"></span><input id="message-search" type="search" placeholder="Поиск в переписке" aria-label="Поиск в переписке" autocomplete="off"></label>
+          <label class="search"><span class="icon" data-icon="magnifying-glass" aria-hidden="true"></span><input id="message-search" type="search" placeholder="Поиск в переписке" aria-label="Поиск в переписке" autocomplete="off"></label>
           <small id="search-summary" aria-live="polite"></small>
         </div>
         <div class="history" id="history">
@@ -89,20 +93,31 @@
           <ol id="messages" aria-label="Сообщения"></ol>
         </div>
         <div class="compose-area">
-          <button id="jump-latest" class="quiet jump" type="button" hidden>К новым сообщениям</button>
+          <button id="jump-latest" class="quiet jump" type="button" hidden><span class="icon" data-icon="caret-down" aria-hidden="true"></span><span class="button-label">К новым сообщениям</span></button>
           <div id="emoji-menu" class="emoji-menu" hidden aria-label="Эмодзи"></div>
           <form id="compose" class="compose">
-            <label class="photo-button"><span class="clip-icon" aria-hidden="true"></span><input id="photo" type="file" accept="image/*" aria-label="Прикрепить фото"></label>
-            <button id="emoji-toggle" class="quiet emoji-toggle" type="button" aria-label="Добавить эмодзи" aria-expanded="false">☺</button>
+            <label class="photo-button"><span class="icon" data-icon="paperclip" aria-hidden="true"></span><input id="photo" type="file" accept="image/*" aria-label="Прикрепить фото"></label>
+            <button id="emoji-toggle" class="quiet emoji-toggle" type="button" aria-label="Добавить эмодзи" aria-expanded="false"><span class="icon" data-icon="smiley" aria-hidden="true"></span></button>
+            <button id="voice-start" class="quiet icon-button" type="button" aria-label="Записать голосовое сообщение" hidden><span class="icon" data-icon="microphone" aria-hidden="true"></span></button>
             <textarea id="message" rows="1" maxlength="4000" placeholder="Сообщение" aria-label="Сообщение"></textarea>
-            <button id="send" class="primary" type="submit" disabled>Отправить</button>
+            <button id="send" class="primary" type="submit" aria-label="Отправить" disabled><span class="icon" data-icon="paper-plane-tilt" aria-hidden="true"></span><span class="button-label">Отправить</span></button>
           </form>
+          <div id="voice-compose" class="voice-compose" hidden>
+            <div class="voice-state" id="voice-state" role="status" hidden>
+              <span class="record-dot" aria-hidden="true"></span><span>Запись</span><time id="voice-timer" aria-live="off">0:00</time>
+              <span class="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <audio id="voice-preview" controls preload="metadata" aria-label="Прослушать запись" hidden></audio>
+            <button id="voice-stop" class="quiet icon-button" type="button" aria-label="Остановить запись" hidden><span class="icon" data-icon="stop" aria-hidden="true"></span></button>
+            <button id="voice-discard" class="quiet icon-button" type="button" aria-label="Удалить запись"><span class="icon" data-icon="trash" aria-hidden="true"></span></button>
+            <button id="voice-send" class="primary" type="button" aria-label="Отправить голосовое сообщение" hidden><span class="icon" data-icon="paper-plane-tilt" aria-hidden="true"></span><span class="button-label">Отправить</span></button>
+          </div>
         </div>
       </section>
     </div>
   </main>
   <dialog id="new-chat-dialog" aria-labelledby="new-chat-title">
-    <form method="dialog" class="dialog-close"><button type="submit" class="quiet" aria-label="Закрыть">×</button></form>
+    <form method="dialog" class="dialog-close"><button type="submit" class="quiet" aria-label="Закрыть"><span class="icon" data-icon="x" aria-hidden="true"></span></button></form>
     <h2 id="new-chat-title">Новый чат</h2>
     <p class="muted">Введи точное имя собеседника.</p>
     <form id="find-form" class="stack">
@@ -112,11 +127,11 @@
     </form>
   </dialog>
   <dialog id="photo-dialog" class="lightbox" aria-label="Просмотр фото">
-    <form method="dialog" class="dialog-close"><button type="submit" class="quiet" aria-label="Закрыть фото">×</button></form>
+    <form method="dialog" class="dialog-close"><button type="submit" class="quiet" aria-label="Закрыть фото"><span class="icon" data-icon="x" aria-hidden="true"></span></button></form>
     <img id="photo-large" alt="Фото из переписки">
   </dialog>
   <dialog id="install-dialog" aria-labelledby="install-title">
-    <form method="dialog" class="dialog-close"><button type="submit" class="quiet" aria-label="Закрыть">×</button></form>
+    <form method="dialog" class="dialog-close"><button type="submit" class="quiet" aria-label="Закрыть"><span class="icon" data-icon="x" aria-hidden="true"></span></button></form>
     <h2 id="install-title">Установить мессенджер</h2>
     <p class="muted">На iPhone открой сайт в Safari, нажми «Поделиться» и выбери «На экран “Домой”».</p>
     <p class="muted">На компьютере открой меню браузера и выбери установку приложения, если она доступна.</p>

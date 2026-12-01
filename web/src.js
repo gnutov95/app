@@ -1,5 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
+import { createVoiceRecorder } from './voice.js';
+import './icons.css';
 import './style.css';
+import './motion.css';
 
 const $ = id => document.getElementById(id);
 const show = (id, value) => { $(id).hidden = !value; };
@@ -28,10 +31,13 @@ let searchRows = null;
 let initialHistory = false;
 let installPrompt;
 let lastSeen = {};
+let voiceRecorder;
 const drafts = new Map();
 const loaded = new Map();
 const objects = new Map();
+const messageNodes = new Map();
 const bucket = () => client.storage.from('messenger-photos');
+const voiceBucket = () => client.storage.from('messenger-voice');
 
 function check(result) {
   if (result.error) throw result.error;
@@ -200,6 +206,8 @@ function clearPhotos() {
 
 function closeChat() {
   active = undefined;
+  voiceRecorder?.reset();
+  messageNodes.clear();
   toggleSearch(false);
   toggleEmoji(false);
   if ($('photo-dialog').open) $('photo-dialog').close();
@@ -210,6 +218,7 @@ function closeChat() {
     chatChannel = null;
   }
   loaded.clear();
+  for (const audio of $('messages').querySelectorAll('audio')) audio.pause();
   clearPhotos();
   $('message').value = '';
   updateComposer();
@@ -235,6 +244,12 @@ async function openChat(chat) {
   $('workspace').classList.add('active');
   show('welcome-chat', false);
   show('chat', true);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    $('chat').animate?.([
+      { opacity: .55, transform: 'translateX(7px)' },
+      { opacity: 1, transform: 'translateX(0)' },
+    ], { duration: 210, easing: 'cubic-bezier(.2,.75,.25,1)' });
+  }
   markSeen(chat.id, chat.updated_at);
   renderChats();
   chatChannel = client.channel('chat-' + id + '-' + crypto.randomUUID()).on('postgres_changes', {
@@ -266,7 +281,7 @@ function remember(row) {
     scheduleSearch();
     return;
   }
-  renderMessages(follow);
+  renderMessages(follow, row.id);
   if (!follow) show('jump-latest', true);
 }
 
@@ -398,7 +413,7 @@ function photoElement(path) {
     button.disabled = true;
     try {
       const data = check(await bucket().download(path));
-      if (active !== id || !container.isConnected) return;
+      if (active !== id) return;
       if (!objects.has(path)) objects.set(path, URL.createObjectURL(data));
       display(objects.get(path));
     } catch {
@@ -411,50 +426,126 @@ function photoElement(path) {
   return container;
 }
 
-function renderMessages(scroll) {
+function icon(name) {
+  const element = document.createElement('span');
+  element.className = 'icon';
+  element.dataset.icon = name;
+  element.setAttribute('aria-hidden', 'true');
+  return element;
+}
+
+function voiceElement(path) {
+  const container = document.createElement('div');
+  container.className = 'voice-bubble';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'quiet';
+  button.append(icon('play'), 'Прослушать запись');
+  container.append(button);
+  button.onclick = async () => {
+    button.disabled = true;
+    button.replaceChildren(icon('microphone'), 'Загрузка…');
+    const id = active;
+    try {
+      if (!objects.has(path)) {
+        const data = check(await voiceBucket().download(path));
+        if (active !== id) return;
+        if (!container.isConnected) {
+          button.disabled = false;
+          button.replaceChildren(icon('play'), 'Прослушать запись');
+          return;
+        }
+        const type = data.type.split(';')[0];
+        if (!['audio/mp4', 'audio/webm', 'audio/ogg'].includes(type)) {
+          throw Error('Не удалось открыть аудиозапись.');
+        }
+        objects.set(path, URL.createObjectURL(data));
+      }
+      const audio = document.createElement('audio');
+      audio.src = objects.get(path);
+      audio.controls = true;
+      audio.preload = 'metadata';
+      audio.setAttribute('aria-label', 'Голосовое сообщение');
+      container.replaceChildren(audio);
+      void audio.play().catch(() => {});
+    } catch {
+      button.disabled = false;
+      button.replaceChildren(icon('play'), 'Загрузить запись');
+    }
+  };
+  return container;
+}
+
+function makeBubble(row, animate) {
+  const item = document.createElement('li');
+  item.className = 'bubble' + (row.sender === user.id ? ' mine' : '') + (animate ? ' bubble-fresh' : '');
+  if (row.audio_path) item.append(voiceElement(row.audio_path));
+  else if (row.photo_path) item.append(photoElement(row.photo_path));
+  else {
+    const text = document.createElement('p');
+    text.textContent = row.body;
+    item.append(text);
+  }
+  const footer = document.createElement('div');
+  footer.className = 'bubble-footer';
+  if (row.body && navigator.clipboard) {
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'quiet icon-button';
+    copy.setAttribute('aria-label', 'Копировать сообщение');
+    copy.append(icon('copy'));
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(row.body);
+        status('Сообщение скопировано.');
+      } catch { status('Не удалось скопировать сообщение.'); }
+    };
+    footer.append(copy);
+  }
+  const time = document.createElement('time');
+  time.dateTime = row.created_at;
+  time.textContent = clockFormat.format(new Date(row.created_at));
+  footer.append(time);
+  item.append(footer);
+  return item;
+}
+
+function renderMessages(scroll, newId) {
   const rows = [...(searchRows ?? loaded.values())].sort(chronological);
   const items = [];
   let previousDate = '';
   for (const row of rows) {
     const day = displayDate(row.created_at);
     if (day !== previousDate) {
-      const divider = document.createElement('li');
-      divider.className = 'day-label';
-      divider.textContent = day;
+      const key = 'day:' + day;
+      let divider = messageNodes.get(key);
+      if (!divider) {
+        divider = document.createElement('li');
+        divider.className = 'day-label';
+        divider.textContent = day;
+        messageNodes.set(key, divider);
+      }
       items.push(divider);
       previousDate = day;
     }
-    const item = document.createElement('li');
-    item.className = 'bubble' + (row.sender === user.id ? ' mine' : '');
-    if (row.photo_path) item.append(photoElement(row.photo_path));
-    else {
-      const text = document.createElement('p');
-      text.textContent = row.body;
-      item.append(text);
+    let item = messageNodes.get(row.id);
+    if (!item) {
+      item = makeBubble(row, row.id === newId);
+      messageNodes.set(row.id, item);
     }
-    const footer = document.createElement('div');
-    footer.className = 'bubble-footer';
-    if (row.body && navigator.clipboard) {
-      const copy = document.createElement('button');
-      copy.type = 'button';
-      copy.className = 'quiet';
-      copy.textContent = 'Копировать';
-      copy.onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(row.body);
-          copy.textContent = 'Скопировано';
-        } catch { status('Не удалось скопировать сообщение.'); }
-      };
-      footer.append(copy);
-    }
-    const time = document.createElement('time');
-    time.dateTime = row.created_at;
-    time.textContent = clockFormat.format(new Date(row.created_at));
-    footer.append(time);
-    item.append(footer);
     items.push(item);
   }
-  $('messages').replaceChildren(...items);
+  const list = $('messages');
+  const visible = new Set(items);
+  for (const old of [...list.children]) {
+    if (visible.has(old)) continue;
+    const audio = old.querySelector('audio');
+    if (audio) audio.pause();
+    old.remove();
+  }
+  for (let i = 0; i < items.length; i++) {
+    if (items[i] !== list.children[i]) list.insertBefore(items[i], list.children[i] ?? null);
+  }
   $('empty-history').textContent = searchRows !== null ? 'По этому запросу ничего не нашлось' : 'Напиши первое сообщение';
   show('empty-history', !rows.length && initialHistory);
   $('older').classList.toggle('searching', searchRows !== null);
@@ -479,21 +570,29 @@ async function jpeg(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-async function send(body, file) {
+async function send(body, file, voice) {
   const chatId = active;
-  if (!chatId || !user || (!body && !file)) return;
+  if (!chatId || !user || (!body && !file && !voice)) return;
   const sender = user.id;
   const id = crypto.randomUUID();
-  const photoPath = file ? sender + '/' + chatId + '/' + id + '.jpg' : null;
+  const mediaPrefix = sender + '/' + chatId + '/' + id;
+  const photoPath = file ? mediaPrefix + '.jpg' : null;
+  const audioPath = voice ? mediaPrefix + '.' + voice.extension : null;
   if (file) {
     const blob = await jpeg(file);
     if (user?.id !== sender) return;
     check(await bucket().upload(photoPath, blob, { contentType: 'image/jpeg', cacheControl: '0' }));
   }
+  if (voice) check(await voiceBucket().upload(audioPath, voice.blob, { contentType: voice.type, cacheControl: '0' }));
   if (user?.id !== sender) return;
-  const row = check(await client.from('messages').insert({
+  const result = await client.from('messages').insert({
     id, chat_id: chatId, sender, body: body || null, photo_path: photoPath,
-  }).select().single());
+    ...(audioPath ? { audio_path: audioPath } : {}),
+  }).select().single();
+  if (result.error && audioPath) {
+    void voiceBucket().remove([audioPath]).catch(() => {});
+  }
+  const row = check(result);
   if (user?.id === sender) {
     markSeen(chatId, row.created_at);
     if (active === chatId) remember(row);
@@ -544,7 +643,8 @@ function wireInterface() {
     const light = theme === 'light';
     $('theme').setAttribute('aria-label', light ? 'Включить тёмную тему' : 'Включить светлую тему');
     $('theme').setAttribute('aria-pressed', String(light));
-    document.querySelector('meta[name="theme-color"]').content = light ? '#eeeff7' : '#11131b';
+    $('theme').querySelector('.icon').dataset.icon = light ? 'moon' : 'sun';
+    document.querySelector('meta[name="theme-color"]').content = light ? '#eeeff7' : '#0e1018';
   }
 
   applyTheme(readStore('messenger:theme', 'dark'));
@@ -553,6 +653,16 @@ function wireInterface() {
     applyTheme(theme);
     writeStore('messenger:theme', theme);
   };
+  $('password-visibility').onclick = () => {
+    const input = $('password');
+    const shown = input.type === 'password';
+    input.type = shown ? 'text' : 'password';
+    $('password-visibility').setAttribute('aria-label', shown ? 'Скрыть пароль' : 'Показать пароль');
+    $('password-visibility').querySelector('.icon').dataset.icon = shown ? 'eye-slash' : 'eye';
+  };
+  voiceRecorder = createVoiceRecorder({
+    $, show, getChat: () => active, send: voice => send(null, null, voice), report, updateComposer,
+  });
   window.addEventListener('beforeinstallprompt', event => {
     event.preventDefault();
     installPrompt = event;
